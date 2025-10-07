@@ -1,0 +1,479 @@
+openapi: 3.0.3
+info:
+  title: User Management API
+  description: Multi-tenant user registration and management API for UC-001
+  version: 1.0.0
+  contact:
+    name: OneOps Platform Team
+    email: platform@oneops.com
+
+servers:
+  - url: https://api.oneops.com/v1
+    description: Production
+  - url: https://staging-api.oneops.com/v1
+    description: Staging
+  - url: http://localhost:8080/v1
+    description: Local Development
+
+paths:
+  /users:
+    post:
+      summary: Create a new user
+      description: Register a new user within a tenant with optional role assignments
+      operationId: createUser
+      tags:
+        - Users
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Email already exists in tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    get:
+      summary: List users
+      description: Retrieve paginated list of users within tenant
+      operationId: listUsers
+      tags:
+        - Users
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [inactive, active, suspended]
+        - name: user_type
+          in: query
+          schema:
+            type: string
+            enum: [human, service_account]
+      responses:
+        '200':
+          description: List of users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListResponse'
+
+  /users/{user_id}:
+    get:
+      summary: Get user by ID
+      description: Retrieve a specific user by their user_id
+      operationId: getUser
+      tags:
+        - Users
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    patch:
+      summary: Update user
+      description: Partially update user information
+      operationId: updateUser
+      tags:
+        - Users
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: User updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      summary: Deactivate user
+      description: Soft delete (deactivate) a user
+      operationId: deactivateUser
+      tags:
+        - Users
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: User deactivated successfully
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /users/bulk:
+    post:
+      summary: Bulk user operations
+      description: Perform bulk create, update, or deactivate operations
+      operationId: bulkUserOperation
+      tags:
+        - Users
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkUserRequest'
+      responses:
+        '200':
+          description: Bulk operation completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkUserResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    CreateUserRequest:
+      type: object
+      required:
+        - tenant_id
+        - email
+        - display_name
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+          description: Tenant identifier for multi-tenant isolation
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          description: User email address, unique within tenant
+        display_name:
+          type: string
+          minLength: 2
+          maxLength: 255
+          description: Human-readable display name
+        user_type:
+          type: string
+          enum: [human, service_account]
+          default: human
+          description: Type of user account
+        auth_method:
+          type: string
+          enum: [password, sso, api_key, mfa]
+          description: Authentication method for the user
+        profile_attributes:
+          type: object
+          additionalProperties: true
+          description: Flexible JSON attributes for custom user data
+        role_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Initial role assignments for the user
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        display_name:
+          type: string
+          minLength: 2
+          maxLength: 255
+          description: Updated display name
+        profile_attributes:
+          type: object
+          additionalProperties: true
+          description: Updated profile attributes (replaces existing)
+
+    UserResponse:
+      type: object
+      required:
+        - user_id
+        - tenant_id
+        - email
+        - display_name
+        - status
+        - user_type
+        - created_at
+        - updated_at
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+        status:
+          type: string
+          enum: [inactive, active, suspended]
+          description: User lifecycle status
+        user_type:
+          type: string
+          enum: [human, service_account]
+        auth_method:
+          type: string
+          enum: [password, sso, api_key, mfa]
+        profile_attributes:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deactivated_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    UserListResponse:
+      type: object
+      required:
+        - users
+        - pagination
+      properties:
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserResponse'
+        pagination:
+          type: object
+          required:
+            - page
+            - page_size
+            - total_count
+            - total_pages
+          properties:
+            page:
+              type: integer
+              minimum: 1
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 100
+            total_count:
+              type: integer
+              minimum: 0
+            total_pages:
+              type: integer
+              minimum: 0
+
+    BulkUserRequest:
+      type: object
+      required:
+        - operation
+        - users
+      properties:
+        operation:
+          type: string
+          enum: [create, update, deactivate]
+          description: Type of bulk operation to perform
+        dry_run:
+          type: boolean
+          default: false
+          description: If true, validate without persisting changes
+        users:
+          type: array
+          minItems: 1
+          maxItems: 10000
+          items:
+            type: object
+            required:
+              - tenant_id
+              - email
+              - display_name
+            properties:
+              tenant_id:
+                type: string
+                format: uuid
+              email:
+                type: string
+                format: email
+                maxLength: 255
+              display_name:
+                type: string
+                minLength: 2
+                maxLength: 255
+              user_type:
+                type: string
+                enum: [human, service_account]
+                default: human
+              auth_method:
+                type: string
+                enum: [password, sso, api_key, mfa]
+              profile_attributes:
+                type: object
+                additionalProperties: true
+              role_ids:
+                type: array
+                items:
+                  type: string
+                  format: uuid
+
+    BulkUserResponse:
+      type: object
+      required:
+        - total_processed
+        - success_count
+        - failure_count
+        - dry_run
+      properties:
+        total_processed:
+          type: integer
+          minimum: 0
+        success_count:
+          type: integer
+          minimum: 0
+        failure_count:
+          type: integer
+          minimum: 0
+        errors:
+          type: array
+          items:
+            type: object
+            required:
+              - index
+              - error
+            properties:
+              index:
+                type: integer
+                minimum: 0
+              email:
+                type: string
+              error:
+                type: string
+        created_user_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        dry_run:
+          type: boolean
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Machine-readable error code
+          example: email_already_exists
+        message:
+          type: string
+          description: Human-readable error message
+          example: A user with email test@example.com already exists in this tenant
+        status_code:
+          type: integer
+          description: HTTP status code
+          example: 409
+        details:
+          type: object
+          additionalProperties: true
+          description: Additional error context

@@ -1,0 +1,590 @@
+openapi: 3.0.0
+info:
+  title: User Registration & Onboarding API (UC-001)
+  version: 1.0.0
+  description: |
+    API endpoints for user registration, onboarding, and bulk user operations.
+    Supports single user creation, bulk CSV uploads, and dry-run validation.
+  contact:
+    name: OneOps IAM Team
+    email: iam-team@oneops.com
+
+servers:
+  - url: https://api.oneops.com
+    description: Production
+  - url: https://api-staging.oneops.com
+    description: Staging
+
+security:
+  - BearerAuth: []
+
+paths:
+  /v1/users:
+    post:
+      summary: Create new user
+      operationId: createUser
+      tags: [Users]
+      description: |
+        Register a new user in the system with minimum required fields (email, display_name).
+        User starts with status='inactive' until first authentication.
+        Requires 'user:create' permission.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+            examples:
+              human_user:
+                summary: Create human user
+                value:
+                  email: "jane.doe@example.com"
+                  display_name: "Jane Doe"
+                  user_type: "human"
+                  profile_attributes:
+                    department: "Engineering"
+                    title: "Senior Engineer"
+              service_account:
+                summary: Create service account
+                value:
+                  email: "api-service@example.com"
+                  display_name: "API Service Account"
+                  user_type: "service_account"
+                  auth_method: "api_key"
+      responses:
+        '201':
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+              examples:
+                success:
+                  value:
+                    user_id: "123e4567-e89b-12d3-a456-426614174000"
+                    tenant_id: "acme-corp-uuid"
+                    email: "jane.doe@example.com"
+                    display_name: "Jane Doe"
+                    status: "inactive"
+                    user_type: "human"
+                    profile_attributes:
+                      department: "Engineering"
+                      title: "Senior Engineer"
+                    created_at: "2025-10-07T14:32:10Z"
+                    updated_at: "2025-10-07T14:32:10Z"
+        '400':
+          description: Invalid request (validation errors)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalid_email:
+                  value:
+                    error: "validation_error"
+                    message: "Invalid email format"
+                    details:
+                      field: "email"
+                      value: "invalid-email"
+                missing_field:
+                  value:
+                    error: "validation_error"
+                    message: "Missing required field"
+                    details:
+                      field: "display_name"
+        '403':
+          description: Forbidden (lacks user:create permission)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                forbidden:
+                  value:
+                    error: "forbidden"
+                    message: "User lacks 'user:create' permission"
+        '409':
+          description: Conflict (email already exists)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                email_exists:
+                  value:
+                    error: "email_exists"
+                    message: "Email already exists in tenant"
+                    details:
+                      email: "jane.doe@example.com"
+                      existing_user_id: "existing-user-uuid"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    get:
+      summary: List users
+      operationId: listUsers
+      tags: [Users]
+      description: |
+        Retrieve paginated list of users for current tenant.
+        Supports filtering by status, user_type.
+        Requires 'user:read' permission.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          description: Filter by user status
+          schema:
+            type: string
+            enum: [inactive, active, suspended]
+        - name: user_type
+          in: query
+          description: Filter by user type
+          schema:
+            type: string
+            enum: [human, service_account]
+        - name: limit
+          in: query
+          description: Maximum number of results (default 100, max 1000)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+        - name: offset
+          in: query
+          description: Pagination offset
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: sort_by
+          in: query
+          description: Field to sort by
+          schema:
+            type: string
+            enum: [created_at, email, display_name]
+            default: created_at
+        - name: sort_order
+          in: query
+          description: Sort order
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        '200':
+          description: List of users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UserResponse'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMetadata'
+        '403':
+          description: Forbidden (lacks user:read permission)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/users/{user_id}:
+    get:
+      summary: Get user by ID
+      operationId: getUser
+      tags: [Users]
+      description: |
+        Retrieve user details by user_id.
+        Requires 'user:read' permission.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: User UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    patch:
+      summary: Update user
+      operationId: updateUser
+      tags: [Users]
+      description: |
+        Update user attributes (partial update).
+        Email cannot be updated (immutable).
+        Requires 'user:update' permission.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: User UUID
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: User updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      summary: Deactivate user
+      operationId: deactivateUser
+      tags: [Users]
+      description: |
+        Soft-delete user by setting status='suspended' and deactivated_at=NOW().
+        Does not physically delete the record (audit trail requirement).
+        Requires 'user:delete' permission.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: User UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: User deactivated successfully
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/users/bulk:
+    post:
+      summary: Bulk user operations
+      operationId: bulkUserOperation
+      tags: [Users]
+      description: |
+        Create, update, or deactivate multiple users in a single operation.
+        Supports dry-run mode for validation before execution.
+        Maximum 1000 users per request.
+        Requires 'user:bulk-operations' permission.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkUserRequest'
+            examples:
+              bulk_create:
+                summary: Bulk create users with dry-run
+                value:
+                  operation: "create"
+                  dry_run: true
+                  users:
+                    - email: "user1@example.com"
+                      display_name: "User One"
+                    - email: "user2@example.com"
+                      display_name: "User Two"
+      responses:
+        '200':
+          description: Bulk operation completed (or dry-run validation)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkUserResponse'
+              examples:
+                dry_run_success:
+                  value:
+                    total: 2
+                    successful: 2
+                    failed: 0
+                    dry_run: true
+                    results:
+                      - index: 0
+                        email: "user1@example.com"
+                        status: "valid"
+                      - index: 1
+                        email: "user2@example.com"
+                        status: "valid"
+                partial_failure:
+                  value:
+                    total: 3
+                    successful: 2
+                    failed: 1
+                    dry_run: false
+                    results:
+                      - index: 0
+                        email: "user1@example.com"
+                        status: "created"
+                        user_id: "uuid1"
+                      - index: 1
+                        email: "user2@example.com"
+                        status: "created"
+                        user_id: "uuid2"
+                      - index: 2
+                        email: "existing@example.com"
+                        status: "failed"
+                        error: "Email already exists"
+        '400':
+          description: Invalid request (too many users, invalid operation)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT access token obtained from authentication endpoint.
+        Token must include tenant_id claim for multi-tenant isolation.
+
+  schemas:
+    CreateUserRequest:
+      type: object
+      required:
+        - email
+        - display_name
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          description: User email (unique per tenant, case-insensitive)
+          example: "jane.doe@example.com"
+        display_name:
+          type: string
+          minLength: 2
+          maxLength: 255
+          description: User display name
+          example: "Jane Doe"
+        user_type:
+          type: string
+          enum: [human, service_account]
+          default: human
+          description: Type of user account
+        auth_method:
+          type: string
+          enum: [password, sso, api_key, mfa]
+          description: Authentication method for the user
+        profile_attributes:
+          type: object
+          additionalProperties: true
+          description: Extensible user attributes (JSONB)
+          example:
+            department: "Engineering"
+            title: "Senior Engineer"
+            employee_id: "EMP12345"
+        role_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Initial roles to assign to user
+          example: ["role-uuid-1", "role-uuid-2"]
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        display_name:
+          type: string
+          minLength: 2
+          maxLength: 255
+          description: Updated display name
+        profile_attributes:
+          type: object
+          additionalProperties: true
+          description: Updated profile attributes (merged with existing)
+
+    UserResponse:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          description: Unique user identifier
+        tenant_id:
+          type: string
+          format: uuid
+          description: Tenant identifier
+        email:
+          type: string
+          format: email
+          description: User email
+        display_name:
+          type: string
+          description: User display name
+        status:
+          type: string
+          enum: [inactive, active, suspended]
+          description: User status
+        user_type:
+          type: string
+          enum: [human, service_account]
+          description: User type
+        auth_method:
+          type: string
+          enum: [password, sso, api_key, mfa]
+          nullable: true
+          description: Authentication method
+        profile_attributes:
+          type: object
+          additionalProperties: true
+          description: User profile attributes
+        created_at:
+          type: string
+          format: date-time
+          description: User creation timestamp
+        updated_at:
+          type: string
+          format: date-time
+          description: Last update timestamp
+        deactivated_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Deactivation timestamp (null if active)
+
+    BulkUserRequest:
+      type: object
+      required:
+        - operation
+        - users
+      properties:
+        operation:
+          type: string
+          enum: [create, update, deactivate]
+          description: Bulk operation type
+        dry_run:
+          type: boolean
+          default: false
+          description: If true, validate without persisting
+        users:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/CreateUserRequest'
+              - $ref: '#/components/schemas/UpdateUserRequest'
+          description: Array of users for bulk operation
+
+    BulkUserResponse:
+      type: object
+      properties:
+        total:
+          type: integer
+          description: Total users processed
+        successful:
+          type: integer
+          description: Successfully processed users
+        failed:
+          type: integer
+          description: Failed users
+        dry_run:
+          type: boolean
+          description: Whether this was a dry-run
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              index:
+                type: integer
+                description: Index in input array
+              email:
+                type: string
+                description: User email
+              status:
+                type: string
+                enum: [valid, created, updated, deactivated, failed]
+                description: Operation status
+              user_id:
+                type: string
+                format: uuid
+                nullable: true
+                description: User ID (if created)
+              error:
+                type: string
+                nullable: true
+                description: Error message (if failed)
+
+    PaginationMetadata:
+      type: object
+      properties:
+        total:
+          type: integer
+          description: Total number of records
+        limit:
+          type: integer
+          description: Max results per page
+        offset:
+          type: integer
+          description: Current offset
+        has_more:
+          type: boolean
+          description: Whether more pages exist
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Error code
+          example: "validation_error"
+        message:
+          type: string
+          description: Human-readable error message
+          example: "Invalid email format"
+        details:
+          type: object
+          additionalProperties: true
+          description: Additional error context
+
+tags:
+  - name: Users
+    description: User registration and management operations

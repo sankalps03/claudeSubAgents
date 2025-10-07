@@ -1,0 +1,694 @@
+openapi: 3.0.3
+info:
+  title: OneOps IAM - Authorization API
+  version: 1.0.0
+  description: |
+    Centralized authorization API implementing hybrid RBAC + ABAC with Policy Decision Point (PDP).
+    All platform modules must call this API for access control decisions.
+
+    Supports FR-3.x (ABAC), FR-4.x (Policy-Driven Authorization) requirements.
+    Target: <50ms P99 latency for authorization checks.
+
+servers:
+  - url: https://api.oneops.example.com/v1
+    description: Production API
+
+security:
+  - BearerAuth: []
+  - ApiKeyAuth: []
+
+paths:
+  /authorize:
+    post:
+      summary: Check authorization (primary PDP endpoint)
+      operationId: checkAuthorization
+      tags: [Authorization]
+      description: |
+        Evaluates whether a user is authorized to perform an action on a resource.
+        Implements "deny by default" and "explicit deny overrides allow" policies.
+
+        Evaluation algorithm:
+        1. Check if user has required role (RBAC)
+        2. Evaluate scope rules for resource (ABAC)
+        3. Combine with logical AND
+        4. Apply deny rules
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizationRequest'
+      responses:
+        '200':
+          description: Authorization decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          description: Authorization check failed (fail-closed)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /authorize/batch:
+    post:
+      summary: Batch authorization check
+      operationId: batchAuthorization
+      tags: [Authorization]
+      description: |
+        Check authorization for multiple resource/action pairs in a single request.
+        Maximum 100 checks per request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - user_id
+                - tenant_id
+                - checks
+              properties:
+                user_id:
+                  type: string
+                  format: uuid
+                tenant_id:
+                  type: string
+                  format: uuid
+                checks:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    required:
+                      - resource_type
+                      - resource_id
+                      - action
+                    properties:
+                      resource_type:
+                        type: string
+                      resource_id:
+                        type: string
+                      action:
+                        type: string
+                      resource_attributes:
+                        type: object
+                        additionalProperties: true
+                context:
+                  $ref: '#/components/schemas/AuthorizationContext'
+      responses:
+        '200':
+          description: Batch authorization results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        index:
+                          type: integer
+                        allowed:
+                          type: boolean
+                        matched_permissions:
+                          type: array
+                          items:
+                            type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /permissions/effective:
+    get:
+      summary: Get effective permissions for user
+      operationId: getEffectivePermissions
+      tags: [Authorization]
+      description: |
+        Calculate all effective permissions for a user, combining direct role assignments
+        and group memberships.
+      parameters:
+        - name: user_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: tenant_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: resource_type
+          in: query
+          schema:
+            type: string
+          description: Optional filter by resource type
+      responses:
+        '200':
+          description: Effective permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EffectivePermissionsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /scopes:
+    get:
+      summary: List scopes
+      operationId: listScopes
+      tags: [Scopes]
+      parameters:
+        - name: tenant_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of scopes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scopes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Scope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      summary: Create scope
+      operationId: createScope
+      tags: [Scopes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateScopeRequest'
+      responses:
+        '201':
+          description: Scope created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /scopes/{scope_id}:
+    get:
+      summary: Get scope by ID
+      operationId: getScopeById
+      tags: [Scopes]
+      parameters:
+        - $ref: '#/components/parameters/ScopeIdPath'
+      responses:
+        '200':
+          description: Scope details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      summary: Update scope
+      operationId: updateScope
+      tags: [Scopes]
+      parameters:
+        - $ref: '#/components/parameters/ScopeIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateScopeRequest'
+      responses:
+        '200':
+          description: Scope updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      summary: Delete scope
+      operationId: deleteScope
+      tags: [Scopes]
+      parameters:
+        - $ref: '#/components/parameters/ScopeIdPath'
+      responses:
+        '204':
+          description: Scope deleted successfully
+        '400':
+          description: Scope is still in use by permission sets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /scopes/{scope_id}/simulate:
+    post:
+      summary: Simulate scope evaluation
+      operationId: simulateScope
+      tags: [Scopes]
+      description: Test scope rules against sample resource attributes before applying
+      parameters:
+        - $ref: '#/components/parameters/ScopeIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - user_attributes
+                - resource_samples
+              properties:
+                user_attributes:
+                  type: object
+                  additionalProperties: true
+                  example:
+                    department: "engineering"
+                    location: "us-east"
+                    job_title: "senior_engineer"
+                resource_samples:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+                  example:
+                    - owner: "user123"
+                      status: "active"
+                      department: "engineering"
+                    - owner: "user456"
+                      status: "closed"
+                      department: "sales"
+      responses:
+        '200':
+          description: Simulation results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        resource_index:
+                          type: integer
+                        matched:
+                          type: boolean
+                        explanation:
+                          type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  parameters:
+    ScopeIdPath:
+      name: scope_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    AuthorizationRequest:
+      type: object
+      required:
+        - user_id
+        - tenant_id
+        - resource_type
+        - resource_id
+        - action
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        resource_type:
+          type: string
+          example: incident
+          description: Type of resource (incident, asset, user, etc.)
+        resource_id:
+          type: string
+          example: inc-12345
+          description: Unique identifier of resource
+        action:
+          type: string
+          enum: [create, read, update, delete, approve, assign, close]
+          example: update
+        resource_attributes:
+          type: object
+          additionalProperties: true
+          example:
+            owner: "user123"
+            status: "open"
+            priority: "high"
+            department: "engineering"
+          description: Attributes of resource for ABAC evaluation
+        context:
+          $ref: '#/components/schemas/AuthorizationContext'
+
+    AuthorizationContext:
+      type: object
+      description: Environmental attributes for ABAC evaluation
+      properties:
+        ip_address:
+          type: string
+          example: "192.168.1.100"
+        geolocation:
+          type: object
+          properties:
+            country:
+              type: string
+            region:
+              type: string
+        timestamp:
+          type: string
+          format: date-time
+        device_type:
+          type: string
+          enum: [desktop, mobile, tablet, api]
+
+    AuthorizationResponse:
+      type: object
+      required:
+        - allowed
+        - decision_time_ms
+      properties:
+        allowed:
+          type: boolean
+          description: Whether action is authorized
+        decision_time_ms:
+          type: number
+          format: float
+          example: 12.5
+          description: Time taken to make decision (for monitoring P99 latency)
+        matched_permissions:
+          type: array
+          items:
+            type: string
+          description: Permission paths that granted access
+          example: ["role:incident_admin", "scope:my_department_incidents"]
+        denied_by:
+          type: string
+          nullable: true
+          description: Policy that denied access (if denied)
+        explanation:
+          type: string
+          description: Human-readable explanation of decision
+          example: "Allowed: User has 'incident_admin' role and resource matches 'engineering_department' scope"
+
+    EffectivePermissionsResponse:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        roles:
+          type: array
+          items:
+            type: object
+            properties:
+              role_id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              source:
+                type: string
+                enum: [direct, group]
+                description: Whether role is directly assigned or inherited from group
+        permissions:
+          type: array
+          items:
+            type: object
+            properties:
+              module:
+                type: string
+              entity:
+                type: string
+              actions:
+                type: array
+                items:
+                  type: string
+              scopes:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    scope_id:
+                      type: string
+                      format: uuid
+                    name:
+                      type: string
+                    rules:
+                      type: object
+
+    Scope:
+      type: object
+      required:
+        - scope_id
+        - tenant_id
+        - name
+        - rules
+        - created_at
+      properties:
+        scope_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: "My Department Incidents"
+        description:
+          type: string
+        scope_type:
+          type: string
+          enum: [standard, template, temporary]
+          default: standard
+        rules:
+          $ref: '#/components/schemas/ScopeRules'
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: For temporary scopes with TTL
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ScopeRules:
+      type: object
+      required:
+        - operator
+        - conditions
+      properties:
+        operator:
+          type: string
+          enum: [AND, OR, NOT]
+          description: Logical operator combining conditions
+        conditions:
+          type: array
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/ScopeCondition'
+              - $ref: '#/components/schemas/ScopeRules'
+          description: Can be flat conditions or nested rule groups
+
+    ScopeCondition:
+      type: object
+      required:
+        - attribute_type
+        - attribute_name
+        - operator
+      properties:
+        attribute_type:
+          type: string
+          enum: [user, resource, environment]
+          description: Type of attribute being evaluated
+        attribute_name:
+          type: string
+          example: "department"
+          description: Name of attribute (e.g., department, owner, priority)
+        operator:
+          type: string
+          enum:
+            - equals
+            - not_equals
+            - in
+            - not_in
+            - greater_than
+            - less_than
+            - greater_or_equal
+            - less_or_equal
+            - contains
+            - starts_with
+            - ends_with
+            - matches_regex
+        value:
+          oneOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: array
+              items: {}
+          description: Value to compare against (type depends on operator)
+          example: "engineering"
+
+    CreateScopeRequest:
+      type: object
+      required:
+        - tenant_id
+        - name
+        - rules
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+        scope_type:
+          type: string
+          enum: [standard, template, temporary]
+          default: standard
+        rules:
+          $ref: '#/components/schemas/ScopeRules'
+        expires_at:
+          type: string
+          format: date-time
+          description: Required for temporary scopes
+
+    UpdateScopeRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+        rules:
+          $ref: '#/components/schemas/ScopeRules'
+        expires_at:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      required:
+        - error_code
+        - message
+      properties:
+        error_code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

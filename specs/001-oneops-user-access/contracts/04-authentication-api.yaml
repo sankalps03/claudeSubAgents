@@ -1,0 +1,815 @@
+openapi: 3.0.3
+info:
+  title: OneOps IAM - Authentication API
+  version: 1.0.0
+  description: |
+    Authentication API supporting passwordless methods (magic links, TOTP, WebAuthn/FIDO2),
+    SSO (SAML 2.0, OIDC), and session management.
+
+    Supports FR-6.x: Authentication requirements.
+
+servers:
+  - url: https://api.oneops.example.com/v1
+    description: Production API
+
+paths:
+  /auth/passwordless/magic-link:
+    post:
+      summary: Request magic link
+      operationId: requestMagicLink
+      tags: [Authentication]
+      description: Send magic link to user's email for passwordless authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - tenant_id
+              properties:
+                email:
+                  type: string
+                  format: email
+                tenant_id:
+                  type: string
+                  format: uuid
+                redirect_url:
+                  type: string
+                  format: uri
+                  description: Optional URL to redirect after successful authentication
+      responses:
+        '202':
+          description: Magic link sent (always returns success even if email not found for security)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: "If the email exists, a magic link has been sent"
+                  expires_in:
+                    type: integer
+                    example: 900
+                    description: Link expiration in seconds (15 minutes)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/passwordless/magic-link/verify:
+    post:
+      summary: Verify magic link token
+      operationId: verifyMagicLink
+      tags: [Authentication]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+              properties:
+                token:
+                  type: string
+                  description: Magic link token from email
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResponse'
+        '400':
+          description: Invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/passwordless/totp/setup:
+    post:
+      summary: Setup TOTP for user
+      operationId: setupTOTP
+      tags: [Authentication]
+      security:
+        - BearerAuth: []
+      description: Generate TOTP secret and QR code for user to scan with authenticator app
+      responses:
+        '200':
+          description: TOTP setup information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  secret:
+                    type: string
+                    example: "JBSWY3DPEHPK3PXP"
+                  qr_code_uri:
+                    type: string
+                    format: uri
+                    description: Data URI for QR code image
+                  backup_codes:
+                    type: array
+                    items:
+                      type: string
+                    description: One-time backup codes
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/passwordless/totp/verify:
+    post:
+      summary: Verify TOTP code
+      operationId: verifyTOTP
+      tags: [Authentication]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - tenant_id
+                - code
+              properties:
+                email:
+                  type: string
+                  format: email
+                tenant_id:
+                  type: string
+                  format: uuid
+                code:
+                  type: string
+                  pattern: '^\d{6}$'
+                  example: "123456"
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResponse'
+        '400':
+          description: Invalid code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many failed attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/passwordless/webauthn/register/begin:
+    post:
+      summary: Begin WebAuthn registration
+      operationId: beginWebAuthnRegistration
+      tags: [Authentication]
+      security:
+        - BearerAuth: []
+      description: Start WebAuthn/FIDO2 registration flow
+      responses:
+        '200':
+          description: Registration challenge
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  challenge:
+                    type: string
+                    description: Base64-encoded challenge
+                  rp:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      name:
+                        type: string
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      name:
+                        type: string
+                      displayName:
+                        type: string
+                  pubKeyCredParams:
+                    type: array
+                    items:
+                      type: object
+                  timeout:
+                    type: integer
+                  attestation:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/passwordless/webauthn/register/complete:
+    post:
+      summary: Complete WebAuthn registration
+      operationId: completeWebAuthnRegistration
+      tags: [Authentication]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - credential
+              properties:
+                credential:
+                  type: object
+                  description: WebAuthn credential from navigator.credentials.create()
+      responses:
+        '200':
+          description: Registration successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  credential_id:
+                    type: string
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/passwordless/webauthn/authenticate/begin:
+    post:
+      summary: Begin WebAuthn authentication
+      operationId: beginWebAuthnAuthentication
+      tags: [Authentication]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - tenant_id
+              properties:
+                email:
+                  type: string
+                  format: email
+                tenant_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Authentication challenge
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  challenge:
+                    type: string
+                  allowCredentials:
+                    type: array
+                    items:
+                      type: object
+                  timeout:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /auth/passwordless/webauthn/authenticate/complete:
+    post:
+      summary: Complete WebAuthn authentication
+      operationId: completeWebAuthnAuthentication
+      tags: [Authentication]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - credential
+              properties:
+                credential:
+                  type: object
+                  description: WebAuthn assertion from navigator.credentials.get()
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /auth/sso/saml/login:
+    post:
+      summary: Initiate SAML SSO login
+      operationId: initiateSAMLLogin
+      tags: [SSO]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - tenant_id
+              properties:
+                tenant_id:
+                  type: string
+                  format: uuid
+                relay_state:
+                  type: string
+                  description: Optional state to preserve through SSO flow
+      responses:
+        '200':
+          description: SAML authentication request
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sso_url:
+                    type: string
+                    format: uri
+                    description: IdP SSO URL to redirect user to
+                  saml_request:
+                    type: string
+                    description: Base64-encoded SAML AuthnRequest
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: SSO not configured for tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/sso/saml/callback:
+    post:
+      summary: Handle SAML SSO callback
+      operationId: handleSAMLCallback
+      tags: [SSO]
+      security: []
+      description: Process SAML response from IdP and create user session (with JIT provisioning if enabled)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - saml_response
+              properties:
+                saml_response:
+                  type: string
+                  description: Base64-encoded SAML response from IdP
+                relay_state:
+                  type: string
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResponse'
+        '400':
+          description: Invalid SAML response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/sso/oidc/login:
+    post:
+      summary: Initiate OIDC SSO login
+      operationId: initiateOIDCLogin
+      tags: [SSO]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - tenant_id
+              properties:
+                tenant_id:
+                  type: string
+                  format: uuid
+                redirect_uri:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: OIDC authorization request
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  authorization_url:
+                    type: string
+                    format: uri
+                    description: OIDC authorization endpoint with parameters
+                  state:
+                    type: string
+                    description: State parameter for CSRF protection
+                  nonce:
+                    type: string
+                    description: Nonce for replay protection
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: OIDC not configured for tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/sso/oidc/callback:
+    post:
+      summary: Handle OIDC SSO callback
+      operationId: handleOIDCCallback
+      tags: [SSO]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - code
+                - state
+              properties:
+                code:
+                  type: string
+                  description: Authorization code from IdP
+                state:
+                  type: string
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /auth/sessions:
+    get:
+      summary: List user's active sessions
+      operationId: listSessions
+      tags: [Sessions]
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of active sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/sessions/{session_id}:
+    delete:
+      summary: Revoke session (logout)
+      operationId: revokeSession
+      tags: [Sessions]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Session revoked successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /auth/sessions/revoke-all:
+    post:
+      summary: Revoke all user sessions
+      operationId: revokeAllSessions
+      tags: [Sessions]
+      security:
+        - BearerAuth: []
+      description: Logout from all devices
+      responses:
+        '204':
+          description: All sessions revoked successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/api-keys:
+    get:
+      summary: List user's API keys
+      operationId: listAPIKeys
+      tags: [API Keys]
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of API keys
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  api_keys:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/APIKey'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      summary: Create API key
+      operationId: createAPIKey
+      tags: [API Keys]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                  description: Descriptive name for API key
+                expires_at:
+                  type: string
+                  format: date-time
+                  description: Optional expiration date
+      responses:
+        '201':
+          description: API key created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  api_key_id:
+                    type: string
+                    format: uuid
+                  api_key:
+                    type: string
+                    description: The actual key (only shown once)
+                  name:
+                    type: string
+                  created_at:
+                    type: string
+                    format: date-time
+                  expires_at:
+                    type: string
+                    format: date-time
+                    nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/api-keys/{api_key_id}:
+    delete:
+      summary: Revoke API key
+      operationId: revokeAPIKey
+      tags: [API Keys]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: api_key_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: API key revoked successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /auth/api-keys/{api_key_id}/rotate:
+    post:
+      summary: Rotate API key
+      operationId: rotateAPIKey
+      tags: [API Keys]
+      security:
+        - BearerAuth: []
+      description: Generate new key value while preserving key ID and metadata
+      parameters:
+        - name: api_key_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: API key rotated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  api_key_id:
+                    type: string
+                    format: uuid
+                  api_key:
+                    type: string
+                    description: New key value (only shown once)
+                  rotated_at:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    AuthenticationResponse:
+      type: object
+      required:
+        - access_token
+        - token_type
+        - expires_in
+        - user
+      properties:
+        access_token:
+          type: string
+          description: JWT access token
+        refresh_token:
+          type: string
+          description: Refresh token for obtaining new access tokens
+        token_type:
+          type: string
+          enum: [Bearer]
+        expires_in:
+          type: integer
+          description: Token expiration in seconds
+          example: 28800
+        user:
+          type: object
+          properties:
+            user_id:
+              type: string
+              format: uuid
+            email:
+              type: string
+            display_name:
+              type: string
+            tenant_id:
+              type: string
+              format: uuid
+
+    Session:
+      type: object
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        device_info:
+          type: object
+          properties:
+            device_type:
+              type: string
+            browser:
+              type: string
+            os:
+              type: string
+        ip_address:
+          type: string
+        location:
+          type: object
+          properties:
+            country:
+              type: string
+            city:
+              type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        last_activity:
+          type: string
+          format: date-time
+
+    APIKey:
+      type: object
+      properties:
+        api_key_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        key_prefix:
+          type: string
+          example: "oneops_abc123..."
+          description: First 10 characters for identification
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+          nullable: true
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    Error:
+      type: object
+      required:
+        - error_code
+        - message
+      properties:
+        error_code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

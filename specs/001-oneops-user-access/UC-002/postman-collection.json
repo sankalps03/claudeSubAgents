@@ -1,0 +1,890 @@
+{
+  "info": {
+    "name": "OneOps Auth API - UC-002 Passwordless Authentication",
+    "_postman_id": "uc-002-passwordless-auth",
+    "description": "Comprehensive API collection for UC-002 Passwordless Authentication\n\n**Authentication Methods**:\n- Magic Link (email-based)\n- TOTP (authenticator app)\n- WebAuthn (security key)\n\n**Features**:\n- Token refresh and rotation\n- Session management\n- Multi-tenant isolation\n- Rate limiting\n\n**Environment Variables Required**:\n- `base_url`: API base URL (e.g., https://api-staging.oneops.io/v1)\n- `tenant_id`: Tenant UUID\n- `access_token`: JWT access token (auto-populated)\n- `refresh_token`: Refresh token (auto-populated)\n- `session_id`: Session UUID (auto-populated)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "item": [
+    {
+      "name": "Magic Link",
+      "item": [
+        {
+          "name": "Initiate Magic Link",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Auto-generate request ID",
+                  "pm.environment.set('request_id', 'req_' + Math.random().toString(36).substring(2, 15));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test('Response has link_id', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('link_id');",
+                  "    pm.environment.set('magic_link_id', jsonData.link_id);",
+                  "});",
+                  "",
+                  "pm.test('Email sent is true', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.email_sent).to.be.true;",
+                  "});",
+                  "",
+                  "pm.test('Response time is less than 200ms', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(200);",
+                  "});",
+                  "",
+                  "pm.test('Has rate limit headers', function () {",
+                  "    pm.response.to.have.header('X-RateLimit-Limit');",
+                  "    pm.response.to.have.header('X-RateLimit-Remaining');",
+                  "    pm.response.to.have.header('X-RateLimit-Reset');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Device-Fingerprint",
+                "value": "a3f5e8c2d1b4f6e7d8c9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"alice@example.com\",\n  \"redirect_uri\": \"https://app.oneops.io/auth/callback\",\n  \"device_name\": \"Chrome on MacBook Pro\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/magic-link/initiate",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "magic-link", "initiate"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Verify Magic Link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Response has access token', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('access_token');",
+                  "    pm.environment.set('access_token', jsonData.access_token);",
+                  "    pm.environment.set('refresh_token', jsonData.refresh_token);",
+                  "    pm.environment.set('session_id', jsonData.session_id);",
+                  "});",
+                  "",
+                  "pm.test('JWT is valid RS256', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    const jwt = jsonData.access_token;",
+                  "    const parts = jwt.split('.');",
+                  "    pm.expect(parts).to.have.lengthOf(3);",
+                  "    ",
+                  "    const header = JSON.parse(atob(parts[0]));",
+                  "    pm.expect(header.alg).to.eql('RS256');",
+                  "    pm.expect(header.typ).to.eql('JWT');",
+                  "});",
+                  "",
+                  "pm.test('Token type is Bearer', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.token_type).to.eql('Bearer');",
+                  "});",
+                  "",
+                  "pm.test('Response time is less than 200ms', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Device-Fingerprint",
+                "value": "a3f5e8c2d1b4f6e7d8c9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"PASTE_MAGIC_LINK_TOKEN_HERE\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/magic-link/verify",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "magic-link", "verify"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Check Magic Link Status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Response has status field', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('status');",
+                  "    pm.expect(['pending', 'used', 'expired']).to.include(jsonData.status);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/magic-link/status/{{magic_link_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "magic-link", "status", "{{magic_link_id}}"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "TOTP",
+      "item": [
+        {
+          "name": "Register TOTP Device",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test('Response has TOTP secret', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('secret');",
+                  "    pm.expect(jsonData).to.have.property('qr_code_uri');",
+                  "    pm.expect(jsonData).to.have.property('backup_codes');",
+                  "    pm.environment.set('totp_credential_id', jsonData.credential_id);",
+                  "});",
+                  "",
+                  "pm.test('Secret is Base32 encoded', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.secret).to.match(/^[A-Z2-7]{16,32}$/);",
+                  "});",
+                  "",
+                  "pm.test('Has backup codes', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.backup_codes).to.be.an('array');",
+                  "    pm.expect(jsonData.backup_codes.length).to.be.at.least(3);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_name\": \"iPhone 15 Pro\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/totp/register",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "totp", "register"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Verify TOTP Code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Response has access token', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('access_token');",
+                  "    pm.environment.set('access_token', jsonData.access_token);",
+                  "    pm.environment.set('refresh_token', jsonData.refresh_token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Device-Fingerprint",
+                "value": "a3f5e8c2d1b4f6e7d8c9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"alice@example.com\",\n  \"code\": \"123456\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/totp/verify",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "totp", "verify"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Revoke TOTP Device",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/totp/{{totp_credential_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "totp", "{{totp_credential_id}}"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "WebAuthn",
+      "item": [
+        {
+          "name": "Register WebAuthn - Begin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Response has WebAuthn challenge', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('challenge_id');",
+                  "    pm.expect(jsonData).to.have.property('challenge');",
+                  "    pm.expect(jsonData).to.have.property('rp');",
+                  "    pm.environment.set('webauthn_register_challenge_id', jsonData.challenge_id);",
+                  "});",
+                  "",
+                  "pm.test('Has required WebAuthn parameters', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('pubKeyCredParams');",
+                  "    pm.expect(jsonData).to.have.property('user');",
+                  "    pm.expect(jsonData.timeout).to.equal(300000);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_name\": \"YubiKey 5C NFC\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/webauthn/register/begin",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "webauthn", "register", "begin"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Register WebAuthn - Finish",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test('Response has credential_id', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('credential_id');",
+                  "    pm.environment.set('webauthn_credential_id', jsonData.credential_id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challenge_id\": \"{{webauthn_register_challenge_id}}\",\n  \"credential\": {\n    \"id\": \"PASTE_CREDENTIAL_ID_FROM_BROWSER\",\n    \"rawId\": \"PASTE_RAW_ID_FROM_BROWSER\",\n    \"type\": \"public-key\",\n    \"response\": {\n      \"attestationObject\": \"PASTE_ATTESTATION_OBJECT\",\n      \"clientDataJSON\": \"PASTE_CLIENT_DATA_JSON\"\n    }\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/webauthn/register/finish",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "webauthn", "register", "finish"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Authenticate WebAuthn - Begin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Response has challenge', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('challenge_id');",
+                  "    pm.expect(jsonData).to.have.property('challenge');",
+                  "    pm.expect(jsonData).to.have.property('allowCredentials');",
+                  "    pm.environment.set('webauthn_auth_challenge_id', jsonData.challenge_id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"alice@example.com\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/webauthn/authenticate/begin",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "webauthn", "authenticate", "begin"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Authenticate WebAuthn - Finish",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Response has access token', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('access_token');",
+                  "    pm.environment.set('access_token', jsonData.access_token);",
+                  "    pm.environment.set('refresh_token', jsonData.refresh_token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Device-Fingerprint",
+                "value": "a3f5e8c2d1b4f6e7d8c9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challenge_id\": \"{{webauthn_auth_challenge_id}}\",\n  \"assertion\": {\n    \"id\": \"PASTE_ASSERTION_ID_FROM_BROWSER\",\n    \"rawId\": \"PASTE_RAW_ID_FROM_BROWSER\",\n    \"type\": \"public-key\",\n    \"response\": {\n      \"authenticatorData\": \"PASTE_AUTHENTICATOR_DATA\",\n      \"clientDataJSON\": \"PASTE_CLIENT_DATA_JSON\",\n      \"signature\": \"PASTE_SIGNATURE\"\n    }\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/webauthn/authenticate/finish",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "webauthn", "authenticate", "finish"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Session Management",
+      "item": [
+        {
+          "name": "Refresh Access Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Response has new tokens', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('access_token');",
+                  "    pm.expect(jsonData).to.have.property('refresh_token');",
+                  "    ",
+                  "    // Update environment with new tokens",
+                  "    pm.environment.set('access_token', jsonData.access_token);",
+                  "    pm.environment.set('refresh_token', jsonData.refresh_token);",
+                  "});",
+                  "",
+                  "pm.test('Tokens are different (rotation)', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    const oldRefreshToken = pm.environment.get('refresh_token');",
+                  "    pm.expect(jsonData.refresh_token).to.not.equal(oldRefreshToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Device-Fingerprint",
+                "value": "a3f5e8c2d1b4f6e7d8c9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/token/refresh",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "token", "refresh"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});",
+                  "",
+                  "// Clear tokens on logout",
+                  "pm.environment.unset('access_token');",
+                  "pm.environment.unset('refresh_token');",
+                  "pm.environment.unset('session_id');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/logout",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "logout"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List Active Sessions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Response has sessions array', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('sessions');",
+                  "    pm.expect(jsonData.sessions).to.be.an('array');",
+                  "});",
+                  "",
+                  "pm.test('Response has pagination', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('pagination');",
+                  "    pm.expect(jsonData.pagination).to.have.property('total_count');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/sessions?limit=20&offset=0",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "sessions"],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Revoke Specific Session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "{{request_id}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/sessions/{{session_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "sessions", "{{session_id}}"]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Auto-inject tenant ID header for all requests",
+          "if (pm.variables.get('tenant_id')) {",
+          "    pm.request.headers.add({",
+          "        key: 'X-Tenant-ID',",
+          "        value: pm.variables.get('tenant_id')",
+          "    });",
+          "}",
+          "",
+          "// Auto-generate request ID if not present",
+          "if (!pm.request.headers.has('X-Request-ID')) {",
+          "    pm.request.headers.add({",
+          "        key: 'X-Request-ID',",
+          "        value: 'req_' + Math.random().toString(36).substring(2, 15)",
+          "    });",
+          "}"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Global test: Check for request ID in response",
+          "pm.test('Response has X-Request-ID header', function () {",
+          "    pm.response.to.have.header('X-Request-ID');",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://api-staging.oneops.io/v1",
+      "type": "string"
+    },
+    {
+      "key": "tenant_id",
+      "value": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refresh_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "session_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "request_id",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

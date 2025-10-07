@@ -1,0 +1,835 @@
+openapi: 3.0.3
+info:
+  title: OneOps IAM - Audit & Compliance API
+  version: 1.0.0
+  description: |
+    Audit logging and compliance reporting API supporting immutable audit trails,
+    cryptographic verification, and compliance report generation.
+
+    Supports FR-8.x: Audit & Compliance requirements.
+
+servers:
+  - url: https://api.oneops.example.com/v1
+    description: Production API
+
+security:
+  - BearerAuth: []
+  - ApiKeyAuth: []
+
+paths:
+  /audit/logs:
+    get:
+      summary: Query audit logs
+      operationId: queryAuditLogs
+      tags: [Audit]
+      description: |
+        Query audit logs with filtering. All audit logs are immutable and cryptographically signed.
+        Returns results in descending timestamp order (newest first).
+      parameters:
+        - name: tenant_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: actor_user_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: Filter by user who performed action
+        - name: action
+          in: query
+          schema:
+            type: string
+          description: Filter by action (e.g., user.create, role.assign)
+        - name: resource_type
+          in: query
+          schema:
+            type: string
+          description: Filter by resource type (e.g., user, role, scope)
+        - name: resource_id
+          in: query
+          schema:
+            type: string
+          description: Filter by specific resource ID
+        - name: result
+          in: query
+          schema:
+            type: string
+            enum: [success, failure]
+        - name: start_time
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: Filter logs after this timestamp
+        - name: end_time
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: Filter logs before this timestamp
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+            maximum: 1000
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Audit log entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  logs:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditLogEntry'
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /audit/logs/{log_id}:
+    get:
+      summary: Get specific audit log entry
+      operationId: getAuditLogById
+      tags: [Audit]
+      parameters:
+        - name: log_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Audit log entry details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLogEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /audit/logs/{log_id}/verify:
+    post:
+      summary: Verify audit log integrity
+      operationId: verifyAuditLogIntegrity
+      tags: [Audit]
+      description: Verify cryptographic signature of audit log entry to detect tampering
+      parameters:
+        - name: log_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Verification result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  log_id:
+                    type: string
+                    format: uuid
+                  verified:
+                    type: boolean
+                    description: true if signature is valid
+                  signature_algorithm:
+                    type: string
+                    example: "HMAC-SHA256"
+                  verified_at:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /audit/events/user-access:
+    get:
+      summary: Get user access history
+      operationId: getUserAccessHistory
+      tags: [Audit]
+      description: |
+        Timeline of all access-related events for a specific user
+        (role assignments, permission changes, access grants/revokes)
+      parameters:
+        - name: user_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: tenant_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: start_time
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_time
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: User access history timeline
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_id:
+                    type: string
+                    format: uuid
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        timestamp:
+                          type: string
+                          format: date-time
+                        action:
+                          type: string
+                          example: "role.assign"
+                        details:
+                          type: object
+                          additionalProperties: true
+                        performed_by:
+                          type: object
+                          properties:
+                            user_id:
+                              type: string
+                              format: uuid
+                            display_name:
+                              type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /audit/events/resource-access:
+    get:
+      summary: Get resource access history
+      operationId: getResourceAccessHistory
+      tags: [Audit]
+      description: |
+        Timeline of all access events for a specific resource
+        (who accessed it, when, what actions were performed)
+      parameters:
+        - name: resource_type
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: resource_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: tenant_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: start_time
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_time
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Resource access history timeline
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resource_type:
+                    type: string
+                  resource_id:
+                    type: string
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        timestamp:
+                          type: string
+                          format: date-time
+                        actor:
+                          type: object
+                          properties:
+                            user_id:
+                              type: string
+                              format: uuid
+                            email:
+                              type: string
+                        action:
+                          type: string
+                        result:
+                          type: string
+                          enum: [success, failure]
+                        ip_address:
+                          type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /compliance/reports:
+    get:
+      summary: List compliance reports
+      operationId: listComplianceReports
+      tags: [Compliance]
+      parameters:
+        - name: tenant_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: report_type
+          in: query
+          schema:
+            type: string
+            enum: [access_summary, privileged_users, dormant_accounts, access_certification]
+      responses:
+        '200':
+          description: List of compliance reports
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reports:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ComplianceReport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      summary: Generate compliance report
+      operationId: generateComplianceReport
+      tags: [Compliance]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateReportRequest'
+      responses:
+        '202':
+          description: Report generation initiated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  report_id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                    enum: [pending]
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /compliance/reports/{report_id}:
+    get:
+      summary: Get compliance report
+      operationId: getComplianceReport
+      tags: [Compliance]
+      parameters:
+        - name: report_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [json, pdf]
+            default: json
+      responses:
+        '200':
+          description: Compliance report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceReportDetail'
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /compliance/who-has-access:
+    post:
+      summary: Who has access to resource
+      operationId: whoHasAccess
+      tags: [Compliance]
+      description: |
+        Answer "Who has access to what?" compliance question.
+        Returns all users with access to specified resource/action combination.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - tenant_id
+                - resource_type
+                - resource_id
+                - action
+              properties:
+                tenant_id:
+                  type: string
+                  format: uuid
+                resource_type:
+                  type: string
+                resource_id:
+                  type: string
+                action:
+                  type: string
+                resource_attributes:
+                  type: object
+                  additionalProperties: true
+      responses:
+        '200':
+          description: List of users with access
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resource_type:
+                    type: string
+                  resource_id:
+                    type: string
+                  action:
+                    type: string
+                  users_with_access:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        user_id:
+                          type: string
+                          format: uuid
+                        email:
+                          type: string
+                        display_name:
+                          type: string
+                        access_path:
+                          type: array
+                          items:
+                            type: string
+                          description: How user got access (e.g., ["role:admin", "scope:all_resources"])
+                  generated_at:
+                    type: string
+                    format: date-time
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /compliance/access-certification:
+    post:
+      summary: Initiate access certification campaign
+      operationId: initiateAccessCertification
+      tags: [Compliance]
+      description: |
+        Start periodic access review campaign for compliance.
+        Sends notifications to reviewers with user access summaries.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessCertificationRequest'
+      responses:
+        '201':
+          description: Certification campaign created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessCertificationCampaign'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /compliance/access-certification/{campaign_id}/decisions:
+    post:
+      summary: Submit certification decisions
+      operationId: submitCertificationDecisions
+      tags: [Compliance]
+      parameters:
+        - name: campaign_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - decisions
+              properties:
+                decisions:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                      - user_id
+                      - decision
+                    properties:
+                      user_id:
+                        type: string
+                        format: uuid
+                      decision:
+                        type: string
+                        enum: [approve, revoke]
+                      reason:
+                        type: string
+      responses:
+        '200':
+          description: Decisions recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recorded:
+                    type: integer
+                  pending_review:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  schemas:
+    AuditLogEntry:
+      type: object
+      required:
+        - log_id
+        - tenant_id
+        - timestamp
+        - action
+        - resource_type
+        - result
+        - signature
+      properties:
+        log_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        timestamp:
+          type: string
+          format: date-time
+        actor_user_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: User who performed action (null for system actions)
+        actor_email:
+          type: string
+          nullable: true
+        actor_ip_address:
+          type: string
+        action:
+          type: string
+          example: "user.create"
+          description: Dotted notation action (e.g., user.create, role.assign)
+        resource_type:
+          type: string
+          example: "user"
+        resource_id:
+          type: string
+          nullable: true
+        resource_snapshot:
+          type: object
+          description: State before and after change
+          properties:
+            before:
+              type: object
+              additionalProperties: true
+            after:
+              type: object
+              additionalProperties: true
+        result:
+          type: string
+          enum: [success, failure]
+        error_message:
+          type: string
+          nullable: true
+        signature:
+          type: string
+          description: HMAC-SHA256 signature for tamper detection
+        metadata:
+          type: object
+          additionalProperties: true
+          description: Additional context (user agent, correlation ID, etc.)
+
+    ComplianceReport:
+      type: object
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        report_type:
+          type: string
+          enum: [access_summary, privileged_users, dormant_accounts, access_certification]
+        status:
+          type: string
+          enum: [pending, completed, failed]
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_by:
+          type: object
+          properties:
+            user_id:
+              type: string
+              format: uuid
+            email:
+              type: string
+
+    ComplianceReportDetail:
+      allOf:
+        - $ref: '#/components/schemas/ComplianceReport'
+        - type: object
+          properties:
+            data:
+              type: object
+              additionalProperties: true
+              description: Report-specific data structure
+
+    GenerateReportRequest:
+      type: object
+      required:
+        - tenant_id
+        - report_type
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        report_type:
+          type: string
+          enum: [access_summary, privileged_users, dormant_accounts, access_certification]
+        parameters:
+          type: object
+          additionalProperties: true
+          description: Report-specific parameters
+          example:
+            start_date: "2025-01-01"
+            end_date: "2025-12-31"
+            min_privilege_level: "admin"
+
+    AccessCertificationRequest:
+      type: object
+      required:
+        - tenant_id
+        - name
+        - scope
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: "Q1 2025 Access Review"
+        description:
+          type: string
+        scope:
+          type: object
+          required:
+            - target
+          properties:
+            target:
+              type: string
+              enum: [all_users, privileged_users, specific_roles, specific_users]
+            role_ids:
+              type: array
+              items:
+                type: string
+                format: uuid
+              description: Required if target=specific_roles
+            user_ids:
+              type: array
+              items:
+                type: string
+                format: uuid
+              description: Required if target=specific_users
+        reviewers:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: User IDs of reviewers
+        due_date:
+          type: string
+          format: date-time
+
+    AccessCertificationCampaign:
+      type: object
+      properties:
+        campaign_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          type: string
+          enum: [active, completed, cancelled]
+        total_users:
+          type: integer
+        reviewed_users:
+          type: integer
+        approved:
+          type: integer
+        revoked:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        due_date:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      required:
+        - error_code
+        - message
+      properties:
+        error_code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

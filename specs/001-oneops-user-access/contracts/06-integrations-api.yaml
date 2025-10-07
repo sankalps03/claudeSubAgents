@@ -1,0 +1,1038 @@
+openapi: 3.0.3
+info:
+  title: OneOps IAM - External Integrations API
+  version: 1.0.0
+  description: |
+    External integrations API for SSO configuration, LDAP/AD sync, SCIM provisioning,
+    and webhook management.
+
+    Supports FR-9.x: External Integration requirements.
+
+servers:
+  - url: https://api.oneops.example.com/v1
+    description: Production API
+
+security:
+  - BearerAuth: []
+  - ApiKeyAuth: []
+
+paths:
+  /integrations/sso:
+    get:
+      summary: List SSO configurations
+      operationId: listSSOConfigurations
+      tags: [SSO Configuration]
+      parameters:
+        - name: tenant_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of SSO configurations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configurations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SSOConfiguration'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      summary: Create SSO configuration
+      operationId: createSSOConfiguration
+      tags: [SSO Configuration]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSSOConfigurationRequest'
+      responses:
+        '201':
+          description: SSO configuration created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SSOConfiguration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /integrations/sso/{config_id}:
+    get:
+      summary: Get SSO configuration
+      operationId: getSSOConfiguration
+      tags: [SSO Configuration]
+      parameters:
+        - $ref: '#/components/parameters/ConfigIdPath'
+      responses:
+        '200':
+          description: SSO configuration details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SSOConfiguration'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      summary: Update SSO configuration
+      operationId: updateSSOConfiguration
+      tags: [SSO Configuration]
+      parameters:
+        - $ref: '#/components/parameters/ConfigIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSSOConfigurationRequest'
+      responses:
+        '200':
+          description: SSO configuration updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SSOConfiguration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      summary: Delete SSO configuration
+      operationId: deleteSSOConfiguration
+      tags: [SSO Configuration]
+      parameters:
+        - $ref: '#/components/parameters/ConfigIdPath'
+      responses:
+        '204':
+          description: SSO configuration deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /integrations/ldap:
+    get:
+      summary: List LDAP configurations
+      operationId: listLDAPConfigurations
+      tags: [LDAP Configuration]
+      parameters:
+        - name: tenant_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of LDAP configurations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configurations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LDAPConfiguration'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      summary: Create LDAP configuration
+      operationId: createLDAPConfiguration
+      tags: [LDAP Configuration]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLDAPConfigurationRequest'
+      responses:
+        '201':
+          description: LDAP configuration created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LDAPConfiguration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /integrations/ldap/{config_id}:
+    get:
+      summary: Get LDAP configuration
+      operationId: getLDAPConfiguration
+      tags: [LDAP Configuration]
+      parameters:
+        - $ref: '#/components/parameters/ConfigIdPath'
+      responses:
+        '200':
+          description: LDAP configuration details (credentials masked)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LDAPConfiguration'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      summary: Update LDAP configuration
+      operationId: updateLDAPConfiguration
+      tags: [LDAP Configuration]
+      parameters:
+        - $ref: '#/components/parameters/ConfigIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLDAPConfigurationRequest'
+      responses:
+        '200':
+          description: LDAP configuration updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LDAPConfiguration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      summary: Delete LDAP configuration
+      operationId: deleteLDAPConfiguration
+      tags: [LDAP Configuration]
+      parameters:
+        - $ref: '#/components/parameters/ConfigIdPath'
+      responses:
+        '204':
+          description: LDAP configuration deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /integrations/ldap/{config_id}/test:
+    post:
+      summary: Test LDAP connection
+      operationId: testLDAPConnection
+      tags: [LDAP Configuration]
+      parameters:
+        - $ref: '#/components/parameters/ConfigIdPath'
+      responses:
+        '200':
+          description: Connection test result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  users_found:
+                    type: integer
+                    description: Number of users found in LDAP (sample query)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /integrations/ldap/{config_id}/sync:
+    post:
+      summary: Trigger LDAP sync
+      operationId: triggerLDAPSync
+      tags: [LDAP Configuration]
+      parameters:
+        - $ref: '#/components/parameters/ConfigIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - sync_mode
+              properties:
+                sync_mode:
+                  type: string
+                  enum: [full, delta]
+                dry_run:
+                  type: boolean
+                  default: false
+      responses:
+        '202':
+          description: Sync initiated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sync_job_id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                    enum: [pending]
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /integrations/scim:
+    get:
+      summary: List SCIM configurations
+      operationId: listSCIMConfigurations
+      tags: [SCIM Configuration]
+      parameters:
+        - name: tenant_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of SCIM configurations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configurations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SCIMConfiguration'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      summary: Create SCIM configuration
+      operationId: createSCIMConfiguration
+      tags: [SCIM Configuration]
+      description: Generate SCIM endpoint and bearer token for tenant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - tenant_id
+              properties:
+                tenant_id:
+                  type: string
+                  format: uuid
+                attribute_mapping:
+                  type: object
+                  additionalProperties:
+                    type: string
+                  description: Custom attribute mapping (SCIM field → OneOps field)
+      responses:
+        '201':
+          description: SCIM configuration created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SCIMConfiguration'
+                  - type: object
+                    properties:
+                      bearer_token:
+                        type: string
+                        description: Bearer token for SCIM API (only shown once)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /integrations/scim/{config_id}:
+    get:
+      summary: Get SCIM configuration
+      operationId: getSCIMConfiguration
+      tags: [SCIM Configuration]
+      parameters:
+        - $ref: '#/components/parameters/ConfigIdPath'
+      responses:
+        '200':
+          description: SCIM configuration details (token masked)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SCIMConfiguration'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      summary: Delete SCIM configuration
+      operationId: deleteSCIMConfiguration
+      tags: [SCIM Configuration]
+      parameters:
+        - $ref: '#/components/parameters/ConfigIdPath'
+      responses:
+        '204':
+          description: SCIM configuration deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /integrations/scim/{config_id}/rotate-token:
+    post:
+      summary: Rotate SCIM bearer token
+      operationId: rotateSCIMToken
+      tags: [SCIM Configuration]
+      parameters:
+        - $ref: '#/components/parameters/ConfigIdPath'
+      responses:
+        '200':
+          description: New bearer token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bearer_token:
+                    type: string
+                    description: New bearer token (only shown once)
+                  rotated_at:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /integrations/webhooks:
+    get:
+      summary: List webhooks
+      operationId: listWebhooks
+      tags: [Webhooks]
+      parameters:
+        - name: tenant_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of webhooks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  webhooks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WebhookConfiguration'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      summary: Create webhook
+      operationId: createWebhook
+      tags: [Webhooks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWebhookRequest'
+      responses:
+        '201':
+          description: Webhook created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookConfiguration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /integrations/webhooks/{webhook_id}:
+    get:
+      summary: Get webhook
+      operationId: getWebhook
+      tags: [Webhooks]
+      parameters:
+        - name: webhook_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Webhook details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookConfiguration'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      summary: Update webhook
+      operationId: updateWebhook
+      tags: [Webhooks]
+      parameters:
+        - name: webhook_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWebhookRequest'
+      responses:
+        '200':
+          description: Webhook updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookConfiguration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      summary: Delete webhook
+      operationId: deleteWebhook
+      tags: [Webhooks]
+      parameters:
+        - name: webhook_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Webhook deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /integrations/webhooks/{webhook_id}/test:
+    post:
+      summary: Test webhook
+      operationId: testWebhook
+      tags: [Webhooks]
+      description: Send test event to webhook URL
+      parameters:
+        - name: webhook_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Test result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  status_code:
+                    type: integer
+                  response_time_ms:
+                    type: number
+                  message:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  parameters:
+    ConfigIdPath:
+      name: config_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    SSOConfiguration:
+      type: object
+      properties:
+        config_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        protocol:
+          type: string
+          enum: [saml, oidc]
+        name:
+          type: string
+          example: "Okta SSO"
+        enabled:
+          type: boolean
+        jit_provisioning:
+          type: boolean
+          description: Just-In-Time user provisioning
+        saml_config:
+          type: object
+          nullable: true
+          properties:
+            entity_id:
+              type: string
+            sso_url:
+              type: string
+              format: uri
+            x509_certificate:
+              type: string
+            sign_authn_request:
+              type: boolean
+        oidc_config:
+          type: object
+          nullable: true
+          properties:
+            client_id:
+              type: string
+            authorization_endpoint:
+              type: string
+              format: uri
+            token_endpoint:
+              type: string
+              format: uri
+            userinfo_endpoint:
+              type: string
+              format: uri
+        attribute_mapping:
+          type: object
+          additionalProperties:
+            type: string
+          description: Map IdP attributes to OneOps user fields
+          example:
+            email: "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress"
+            display_name: "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CreateSSOConfigurationRequest:
+      type: object
+      required:
+        - tenant_id
+        - protocol
+        - name
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        protocol:
+          type: string
+          enum: [saml, oidc]
+        name:
+          type: string
+        jit_provisioning:
+          type: boolean
+          default: true
+        saml_config:
+          type: object
+        oidc_config:
+          type: object
+        attribute_mapping:
+          type: object
+          additionalProperties:
+            type: string
+
+    UpdateSSOConfigurationRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        enabled:
+          type: boolean
+        jit_provisioning:
+          type: boolean
+        saml_config:
+          type: object
+        oidc_config:
+          type: object
+        attribute_mapping:
+          type: object
+
+    LDAPConfiguration:
+      type: object
+      properties:
+        config_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: "Corporate Active Directory"
+        enabled:
+          type: boolean
+        ldap_url:
+          type: string
+          example: "ldaps://ldap.example.com:636"
+        bind_dn:
+          type: string
+          example: "CN=Service Account,OU=ServiceAccounts,DC=example,DC=com"
+        base_dn:
+          type: string
+          example: "OU=Users,DC=example,DC=com"
+        user_filter:
+          type: string
+          example: "(&(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
+        group_filter:
+          type: string
+          example: "(objectClass=group)"
+        sync_schedule:
+          type: string
+          example: "0 2 * * *"
+          description: Cron expression for sync schedule
+        sync_groups:
+          type: boolean
+          description: Whether to sync group memberships
+        attribute_mapping:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            email: "mail"
+            display_name: "displayName"
+            department: "department"
+        last_sync_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    CreateLDAPConfigurationRequest:
+      type: object
+      required:
+        - tenant_id
+        - name
+        - ldap_url
+        - bind_dn
+        - bind_password
+        - base_dn
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        ldap_url:
+          type: string
+        bind_dn:
+          type: string
+        bind_password:
+          type: string
+          format: password
+        base_dn:
+          type: string
+        user_filter:
+          type: string
+        group_filter:
+          type: string
+        sync_schedule:
+          type: string
+        sync_groups:
+          type: boolean
+          default: true
+        attribute_mapping:
+          type: object
+
+    UpdateLDAPConfigurationRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        enabled:
+          type: boolean
+        bind_password:
+          type: string
+          format: password
+        user_filter:
+          type: string
+        group_filter:
+          type: string
+        sync_schedule:
+          type: string
+        sync_groups:
+          type: boolean
+        attribute_mapping:
+          type: object
+
+    SCIMConfiguration:
+      type: object
+      properties:
+        config_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        scim_endpoint:
+          type: string
+          format: uri
+          example: "https://api.oneops.example.com/scim/v2/{tenant_id}"
+        enabled:
+          type: boolean
+        attribute_mapping:
+          type: object
+          additionalProperties:
+            type: string
+        events_received:
+          type: integer
+          description: Total SCIM events received
+        last_event_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    WebhookConfiguration:
+      type: object
+      properties:
+        webhook_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+        enabled:
+          type: boolean
+        events:
+          type: array
+          items:
+            type: string
+            enum:
+              - user.created
+              - user.updated
+              - user.deactivated
+              - role.assigned
+              - role.unassigned
+              - permission.granted
+              - permission.revoked
+              - access.denied
+          description: Events that trigger this webhook
+        secret:
+          type: string
+          description: Webhook signing secret (masked)
+          example: "whsec_****"
+        retry_policy:
+          type: object
+          properties:
+            max_retries:
+              type: integer
+              default: 3
+            retry_backoff:
+              type: string
+              enum: [linear, exponential]
+              default: exponential
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CreateWebhookRequest:
+      type: object
+      required:
+        - tenant_id
+        - name
+        - url
+        - events
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+        events:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        retry_policy:
+          type: object
+          properties:
+            max_retries:
+              type: integer
+            retry_backoff:
+              type: string
+
+    UpdateWebhookRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+        enabled:
+          type: boolean
+        events:
+          type: array
+          items:
+            type: string
+        retry_policy:
+          type: object
+
+    Error:
+      type: object
+      required:
+        - error_code
+        - message
+      properties:
+        error_code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

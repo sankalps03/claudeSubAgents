@@ -1,0 +1,1764 @@
+openapi: 3.1.0
+
+info:
+  title: OneOps IAM - UC-002 Passwordless Authentication API
+  version: 1.0.0
+  description: |
+    Comprehensive passwordless authentication API supporting three methods:
+    - **Magic Link**: Email-based one-time links (15-minute TTL)
+    - **TOTP**: Time-based one-time passwords (Google Authenticator, Authy)
+    - **WebAuthn**: FIDO2/passkeys (YubiKey, TouchID, Windows Hello)
+
+    **Performance**: <50ms P99 latency for all authentication operations
+    **Security**: Multi-tenant isolation, JWT (RS256), refresh token rotation
+    **Rate Limiting**: Prevents brute force with tenant-specific limits
+
+    **Base URL**: https://api.oneops.io/v1
+
+  contact:
+    name: OneOps API Support
+    email: api-support@oneops.io
+    url: https://docs.oneops.io
+
+  license:
+    name: Proprietary
+    url: https://oneops.io/licenses/api
+
+servers:
+  - url: https://api.oneops.io/v1
+    description: Production API
+  - url: https://api-staging.oneops.io/v1
+    description: Staging API
+  - url: https://api-dev.oneops.io/v1
+    description: Development API
+
+tags:
+  - name: Magic Link
+    description: Email-based passwordless authentication
+  - name: TOTP
+    description: Time-based one-time password authentication
+  - name: WebAuthn
+    description: FIDO2/passkey hardware key authentication
+  - name: Session Management
+    description: Token refresh, logout, session listing
+
+paths:
+  # ==================== MAGIC LINK ENDPOINTS ====================
+
+  /auth/magic-link/initiate:
+    post:
+      summary: Initiate Magic Link
+      operationId: initiateMagicLink
+      tags: [Magic Link]
+      description: |
+        Request a magic link to be sent to the user's email address.
+
+        **Rate Limit**: 5 requests per 15 minutes per email address
+
+        **Security Note**: Always returns success (even if email doesn't exist)
+        to prevent email enumeration attacks.
+
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/DeviceFingerprintHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                  minLength: 3
+                  maxLength: 255
+                  description: User's email address
+                  example: alice@example.com
+                redirect_uri:
+                  type: string
+                  format: uri
+                  maxLength: 2048
+                  description: Optional redirect URL after successful authentication
+                  example: https://app.oneops.io/auth/callback
+                device_name:
+                  type: string
+                  maxLength: 100
+                  description: User-friendly device identifier
+                  example: Chrome on MacBook Pro
+
+            examples:
+              basic:
+                summary: Basic magic link request
+                value:
+                  email: alice@example.com
+
+              with_redirect:
+                summary: With custom redirect
+                value:
+                  email: alice@example.com
+                  redirect_uri: https://app.oneops.io/dashboard
+                  device_name: Safari on iPhone 15
+
+      responses:
+        '201':
+          description: Magic link sent successfully
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/RateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/RateLimitRemaining'
+            X-RateLimit-Reset:
+              $ref: '#/components/headers/RateLimitReset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MagicLinkInitiateResponse'
+
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/magic-link/verify:
+    post:
+      summary: Verify Magic Link
+      operationId: verifyMagicLink
+      tags: [Magic Link]
+      description: |
+        Verify a magic link token and create an authenticated session.
+
+        **Single-Use**: Each token can only be used once
+        **Expiry**: Tokens expire after 15 minutes
+
+        **Rate Limit**: 3 verification attempts per 5 minutes per token
+
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/DeviceFingerprintHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+              properties:
+                token:
+                  type: string
+                  minLength: 40
+                  maxLength: 64
+                  pattern: '^[A-Za-z0-9_-]+$'
+                  description: Base64url-encoded magic link token from email
+                  example: xyzABC123_def456-GHI789jklMNO012pqrSTU345vwx
+
+            examples:
+              valid_token:
+                summary: Valid magic link token
+                value:
+                  token: xyzABC123_def456-GHI789jklMNO012pqrSTU345vwx
+
+      responses:
+        '200':
+          description: Authentication successful
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResponse'
+
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/magic-link/status/{link_id}:
+    get:
+      summary: Check Magic Link Status
+      operationId: getMagicLinkStatus
+      tags: [Magic Link]
+      description: |
+        Check the status of a previously requested magic link (for polling from UI).
+
+        **Rate Limit**: 10 requests per minute per link_id
+
+      security: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The magic link ID returned from the initiate endpoint
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+      responses:
+        '200':
+          description: Magic link status retrieved
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MagicLinkStatusResponse'
+
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ==================== TOTP ENDPOINTS ====================
+
+  /auth/totp/register:
+    post:
+      summary: Register TOTP Device
+      operationId: registerTOTP
+      tags: [TOTP]
+      description: |
+        Register a new TOTP device (authenticator app) for the authenticated user.
+
+        Returns a QR code for scanning with Google Authenticator, Authy, etc.
+
+        **Rate Limit**: 3 registrations per hour per user
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_name:
+                  type: string
+                  maxLength: 100
+                  description: User-friendly device identifier (optional)
+                  example: iPhone 15 Pro
+
+            examples:
+              with_device_name:
+                summary: With device name
+                value:
+                  device_name: iPhone 15 Pro
+
+              without_device_name:
+                summary: Without device name (default)
+                value: {}
+
+      responses:
+        '201':
+          description: TOTP device registered successfully
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TOTPRegisterResponse'
+
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/totp/verify:
+    post:
+      summary: Verify TOTP Code
+      operationId: verifyTOTP
+      tags: [TOTP]
+      description: |
+        Verify a TOTP code and create an authenticated session.
+
+        **Rate Limit**: 3 failed attempts per 15 minutes per user (account lockout)
+
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/DeviceFingerprintHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - code
+              properties:
+                email:
+                  type: string
+                  format: email
+                  description: User's email address
+                  example: alice@example.com
+                code:
+                  type: string
+                  pattern: '^\d{6}$'
+                  description: 6-digit TOTP code from authenticator app
+                  example: '123456'
+
+            examples:
+              valid_code:
+                summary: Valid TOTP code
+                value:
+                  email: alice@example.com
+                  code: '123456'
+
+      responses:
+        '200':
+          description: Authentication successful
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResponse'
+
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/totp/{credential_id}:
+    delete:
+      summary: Revoke TOTP Device
+      operationId: revokeTOTP
+      tags: [TOTP]
+      description: |
+        Revoke a TOTP credential (remove authenticator device).
+
+        **Rate Limit**: 10 requests per hour per user
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - name: credential_id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The credential ID to revoke
+          example: cred_abc123def456
+
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+      responses:
+        '204':
+          description: TOTP device revoked successfully
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ==================== WEBAUTHN ENDPOINTS ====================
+
+  /auth/webauthn/register/begin:
+    post:
+      summary: Begin WebAuthn Registration
+      operationId: beginWebAuthnRegistration
+      tags: [WebAuthn]
+      description: |
+        Start WebAuthn credential registration (generate challenge).
+
+        Returns a challenge for navigator.credentials.create() in the browser.
+
+        **Rate Limit**: 5 registrations per hour per user
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_name:
+                  type: string
+                  maxLength: 100
+                  description: User-friendly authenticator name (optional)
+                  example: YubiKey 5C NFC
+
+            examples:
+              with_device_name:
+                summary: With device name
+                value:
+                  device_name: YubiKey 5C NFC
+
+      responses:
+        '200':
+          description: Registration challenge generated
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebAuthnRegisterBeginResponse'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/webauthn/register/finish:
+    post:
+      summary: Complete WebAuthn Registration
+      operationId: finishWebAuthnRegistration
+      tags: [WebAuthn]
+      description: |
+        Complete WebAuthn credential registration (verify attestation).
+
+        **Rate Limit**: 5 attempts per challenge_id
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebAuthnRegisterFinishRequest'
+
+      responses:
+        '201':
+          description: WebAuthn credential registered successfully
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebAuthnRegisterFinishResponse'
+
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/webauthn/authenticate/begin:
+    post:
+      summary: Begin WebAuthn Authentication
+      operationId: beginWebAuthnAuthentication
+      tags: [WebAuthn]
+      description: |
+        Start WebAuthn authentication (generate challenge).
+
+        Returns a challenge for navigator.credentials.get() in the browser.
+
+        **Rate Limit**: 10 attempts per 15 minutes per user
+
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                  description: User's email address
+                  example: alice@example.com
+
+            examples:
+              basic:
+                summary: Basic authentication request
+                value:
+                  email: alice@example.com
+
+      responses:
+        '200':
+          description: Authentication challenge generated
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebAuthnAuthenticateBeginResponse'
+
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/webauthn/authenticate/finish:
+    post:
+      summary: Complete WebAuthn Authentication
+      operationId: finishWebAuthnAuthentication
+      tags: [WebAuthn]
+      description: |
+        Complete WebAuthn authentication (verify assertion).
+
+        **Rate Limit**: 5 attempts per challenge_id
+
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/DeviceFingerprintHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebAuthnAuthenticateFinishRequest'
+
+      responses:
+        '200':
+          description: Authentication successful
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResponse'
+
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ==================== SESSION MANAGEMENT ENDPOINTS ====================
+
+  /auth/token/refresh:
+    post:
+      summary: Refresh Access Token
+      operationId: refreshAccessToken
+      tags: [Session Management]
+      description: |
+        Refresh an expired access token using a valid refresh token.
+
+        **Token Rotation**: Each refresh generates a new refresh token.
+        The old refresh token is invalidated.
+
+        **Rate Limit**: 20 requests per hour per session
+
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/DeviceFingerprintHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - refresh_token
+              properties:
+                refresh_token:
+                  type: string
+                  minLength: 32
+                  maxLength: 64
+                  description: Opaque refresh token from authentication response
+                  example: ref_abc123def456ghi789jkl012mno345pqr
+
+            examples:
+              refresh_token:
+                summary: Refresh token request
+                value:
+                  refresh_token: ref_abc123def456ghi789jkl012mno345pqr
+
+      responses:
+        '200':
+          description: Access token refreshed successfully
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRefreshResponse'
+
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/logout:
+    post:
+      summary: Logout (Revoke Session)
+      operationId: logout
+      tags: [Session Management]
+      description: |
+        Revoke the current session and invalidate all associated tokens.
+
+        **Rate Limit**: 10 requests per minute per user
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Empty request body (session identified by JWT)
+
+      responses:
+        '204':
+          description: Session revoked successfully
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/sessions:
+    get:
+      summary: List Active Sessions
+      operationId: listSessions
+      tags: [Session Management]
+      description: |
+        List all active sessions for the authenticated user.
+
+        **Rate Limit**: 30 requests per minute per user
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Maximum number of sessions to return
+          example: 20
+
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+          description: Pagination offset
+          example: 0
+
+      responses:
+        '200':
+          description: Sessions list retrieved successfully
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionListResponse'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/sessions/{session_id}:
+    delete:
+      summary: Revoke Specific Session
+      operationId: revokeSession
+      tags: [Session Management]
+      description: |
+        Revoke a specific session by session ID (logout from specific device).
+
+        **Rate Limit**: 10 requests per minute per user
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The session ID to revoke
+          example: 660e9500-e39b-51d4-b826-556766550111
+
+        - $ref: '#/components/parameters/TenantIDHeader'
+        - $ref: '#/components/parameters/RequestIDHeader'
+
+      responses:
+        '204':
+          description: Session revoked successfully
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+# ==================== COMPONENTS ====================
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT access token (RS256, 1-hour TTL)
+
+        **Header Format**: `Authorization: Bearer eyJhbGciOiJSUzI1NiI...`
+
+        **JWT Claims**:
+        - `sub`: User ID (UUID)
+        - `tenant_id`: Tenant ID (UUID)
+        - `email`: User email
+        - `roles`: User roles (array)
+        - `exp`: Expiration timestamp
+        - `iat`: Issued at timestamp
+        - `jti`: JWT ID (for revocation)
+
+  # ==================== PARAMETERS ====================
+
+  parameters:
+    TenantIDHeader:
+      name: X-Tenant-ID
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Tenant identifier for multi-tenant isolation
+      example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+
+    DeviceFingerprintHeader:
+      name: X-Device-Fingerprint
+      in: header
+      schema:
+        type: string
+        minLength: 64
+        maxLength: 64
+        pattern: '^[a-f0-9]{64}$'
+      description: SHA-256 device fingerprint for security tracking
+      example: a3f5e8c2d1b4f6e7d8c9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1
+
+    RequestIDHeader:
+      name: X-Request-ID
+      in: header
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 64
+      description: Optional request ID for tracing (auto-generated if missing)
+      example: req_abc123xyz789
+
+  # ==================== HEADERS ====================
+
+  headers:
+    RequestID:
+      description: Unique request identifier for debugging
+      schema:
+        type: string
+      example: req_abc123xyz789
+
+    RateLimitLimit:
+      description: Maximum requests allowed in the time window
+      schema:
+        type: integer
+      example: 5
+
+    RateLimitRemaining:
+      description: Number of remaining requests in current window
+      schema:
+        type: integer
+      example: 3
+
+    RateLimitReset:
+      description: Unix timestamp when the rate limit window resets
+      schema:
+        type: integer
+        format: int64
+      example: 1696776900
+
+  # ==================== SCHEMAS ====================
+
+  schemas:
+    # ==================== RESPONSE SCHEMAS ====================
+
+    MagicLinkInitiateResponse:
+      type: object
+      required:
+        - link_id
+        - email_sent
+        - expires_at
+        - message
+      properties:
+        link_id:
+          type: string
+          format: uuid
+          description: Unique identifier for this magic link
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        email_sent:
+          type: boolean
+          description: Always true for security (even if email doesn't exist)
+          example: true
+        expires_at:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp when link expires (15 minutes)
+          example: '2025-10-07T08:25:00Z'
+        message:
+          type: string
+          description: Human-readable success message
+          example: Magic link sent to alice@example.com. Link expires in 15 minutes.
+        retry_after:
+          type: integer
+          description: Seconds until next magic link can be requested
+          example: 900
+
+    MagicLinkStatusResponse:
+      type: object
+      required:
+        - link_id
+        - status
+        - expires_at
+        - created_at
+      properties:
+        link_id:
+          type: string
+          format: uuid
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        status:
+          type: string
+          enum: [pending, used, expired]
+          description: Magic link status
+          example: pending
+        expires_at:
+          type: string
+          format: date-time
+          example: '2025-10-07T08:25:00Z'
+        created_at:
+          type: string
+          format: date-time
+          example: '2025-10-07T08:10:00Z'
+        time_remaining:
+          type: integer
+          description: Seconds until expiration (only if status is pending)
+          example: 720
+
+    TOTPRegisterResponse:
+      type: object
+      required:
+        - credential_id
+        - secret
+        - qr_code_uri
+        - provisioning_uri
+        - backup_codes
+      properties:
+        credential_id:
+          type: string
+          description: Unique credential identifier
+          example: cred_abc123def456
+        secret:
+          type: string
+          pattern: '^[A-Z2-7]{16,32}$'
+          description: Base32-encoded TOTP secret (for manual entry)
+          example: JBSWY3DPEHPK3PXP
+        qr_code_uri:
+          type: string
+          format: uri
+          description: Data URI of QR code image (PNG format)
+          example: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA...
+        provisioning_uri:
+          type: string
+          format: uri
+          description: otpauth:// URI for QR code generation
+          example: otpauth://totp/OneOps:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=OneOps&algorithm=SHA1&digits=6&period=30
+        backup_codes:
+          type: array
+          items:
+            type: string
+            pattern: '^\d{5}-\d{5}$'
+          minItems: 3
+          description: One-time backup codes for account recovery
+          example:
+            - 12345-67890
+            - 23456-78901
+            - 34567-89012
+        device_name:
+          type: string
+          example: iPhone 15 Pro
+        message:
+          type: string
+          example: Scan QR code with your authenticator app (Google Authenticator, Authy, etc.)
+
+    WebAuthnRegisterBeginResponse:
+      type: object
+      required:
+        - challenge_id
+        - challenge
+        - rp
+        - user
+        - pubKeyCredParams
+        - timeout
+        - attestation
+      properties:
+        challenge_id:
+          type: string
+          description: Server-generated challenge ID for verification
+          example: ch_abc123xyz789
+        challenge:
+          type: string
+          description: Base64url-encoded random challenge (32 bytes)
+          example: 9WqgpRrJSKJUQkJpkJCggo34Gf7T0xmj...
+        rp:
+          type: object
+          description: Relying party (OneOps) information
+          required:
+            - id
+            - name
+          properties:
+            id:
+              type: string
+              example: oneops.io
+            name:
+              type: string
+              example: OneOps
+        user:
+          type: object
+          description: User entity for credential binding
+          required:
+            - id
+            - name
+            - displayName
+          properties:
+            id:
+              type: string
+              description: Base64url-encoded user ID
+              example: NTUwZTg0MDAtZTI5Yi00MWQ0LWE3MTYtNDQ2NjU1NDQwMDAw
+            name:
+              type: string
+              example: alice@example.com
+            displayName:
+              type: string
+              example: Alice Smith
+        pubKeyCredParams:
+          type: array
+          description: Supported public key algorithms (-7: ES256, -257: RS256)
+          items:
+            type: object
+            required:
+              - type
+              - alg
+            properties:
+              type:
+                type: string
+                enum: [public-key]
+              alg:
+                type: integer
+                description: COSE algorithm identifier
+                example: -7
+          example:
+            - type: public-key
+              alg: -7
+            - type: public-key
+              alg: -257
+        timeout:
+          type: integer
+          description: Challenge timeout in milliseconds (5 minutes)
+          example: 300000
+        attestation:
+          type: string
+          enum: [none, direct, indirect]
+          description: Attestation conveyance preference
+          example: direct
+        authenticatorSelection:
+          type: object
+          description: Authenticator selection criteria
+          properties:
+            authenticatorAttachment:
+              type: string
+              enum: [platform, cross-platform]
+              example: cross-platform
+            requireResidentKey:
+              type: boolean
+              example: false
+            userVerification:
+              type: string
+              enum: [required, preferred, discouraged]
+              example: preferred
+        excludeCredentials:
+          type: array
+          description: Credentials to exclude (already registered)
+          items:
+            type: object
+        expires_at:
+          type: string
+          format: date-time
+          description: Challenge expiration timestamp
+          example: '2025-10-07T08:20:00Z'
+
+    WebAuthnRegisterFinishRequest:
+      type: object
+      required:
+        - challenge_id
+        - credential
+      properties:
+        challenge_id:
+          type: string
+          description: Challenge ID from begin endpoint
+          example: ch_abc123xyz789
+        credential:
+          type: object
+          description: WebAuthn credential from navigator.credentials.create()
+          required:
+            - id
+            - rawId
+            - type
+            - response
+          properties:
+            id:
+              type: string
+              example: AaFdkcvDPiJ-F7U7gv5pAwvTlCeOnSNM...
+            rawId:
+              type: string
+              example: AaFdkcvDPiJ-F7U7gv5pAwvTlCeOnSNM...
+            type:
+              type: string
+              enum: [public-key]
+            response:
+              type: object
+              required:
+                - attestationObject
+                - clientDataJSON
+              properties:
+                attestationObject:
+                  type: string
+                  description: Base64url-encoded attestation object
+                clientDataJSON:
+                  type: string
+                  description: Base64url-encoded client data JSON
+
+    WebAuthnRegisterFinishResponse:
+      type: object
+      required:
+        - credential_id
+        - created_at
+        - message
+      properties:
+        credential_id:
+          type: string
+          description: Unique credential identifier
+          example: cred_webauthn_abc123
+        device_name:
+          type: string
+          example: YubiKey 5C NFC
+        attestation_type:
+          type: string
+          enum: [none, basic, self, attca, ecdaa]
+          description: Attestation statement format
+          example: none
+        created_at:
+          type: string
+          format: date-time
+          example: '2025-10-07T08:15:00Z'
+        message:
+          type: string
+          example: WebAuthn credential registered successfully
+
+    WebAuthnAuthenticateBeginResponse:
+      type: object
+      required:
+        - challenge_id
+        - challenge
+        - allowCredentials
+        - timeout
+        - rpId
+      properties:
+        challenge_id:
+          type: string
+          example: ch_auth_abc123xyz789
+        challenge:
+          type: string
+          description: Base64url-encoded random challenge
+          example: uU7pVqzVP2GTMQ7qHNoPwR...
+        allowCredentials:
+          type: array
+          description: User's registered WebAuthn credentials
+          items:
+            type: object
+            required:
+              - type
+              - id
+            properties:
+              type:
+                type: string
+                enum: [public-key]
+              id:
+                type: string
+                example: AaFdkcvDPiJ-F7U7gv5pAwvTlCeOnSNM...
+              transports:
+                type: array
+                items:
+                  type: string
+                  enum: [usb, nfc, ble, internal]
+                example: [usb, nfc]
+        timeout:
+          type: integer
+          example: 300000
+        userVerification:
+          type: string
+          enum: [required, preferred, discouraged]
+          example: preferred
+        rpId:
+          type: string
+          example: oneops.io
+        expires_at:
+          type: string
+          format: date-time
+          example: '2025-10-07T08:20:00Z'
+
+    WebAuthnAuthenticateFinishRequest:
+      type: object
+      required:
+        - challenge_id
+        - assertion
+      properties:
+        challenge_id:
+          type: string
+          example: ch_auth_abc123xyz789
+        assertion:
+          type: object
+          description: WebAuthn assertion from navigator.credentials.get()
+          required:
+            - id
+            - rawId
+            - type
+            - response
+          properties:
+            id:
+              type: string
+            rawId:
+              type: string
+            type:
+              type: string
+              enum: [public-key]
+            response:
+              type: object
+              required:
+                - authenticatorData
+                - clientDataJSON
+                - signature
+              properties:
+                authenticatorData:
+                  type: string
+                  description: Base64url-encoded authenticator data
+                clientDataJSON:
+                  type: string
+                  description: Base64url-encoded client data JSON
+                signature:
+                  type: string
+                  description: Base64url-encoded signature
+                userHandle:
+                  type: string
+                  description: Optional user identifier
+
+    AuthenticationResponse:
+      type: object
+      required:
+        - access_token
+        - refresh_token
+        - token_type
+        - expires_in
+        - session_id
+        - user
+      properties:
+        access_token:
+          type: string
+          description: JWT access token (RS256, 1-hour TTL)
+          example: eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1NTBlODQwMC1lMjliLTQxZDQtYTcxNi00NDY2NTU0NDAwMDAiLCJ0ZW5hbnRfaWQiOiI3YzllNjY3OS03NDI1LTQwZGUtOTQ0Yi1lMDdmYzFmOTBhZTciLCJlbWFpbCI6ImFsaWNlQGV4YW1wbGUuY29tIiwiaWF0IjoxNjk2Nzc2MDAwLCJleHAiOjE2OTY3Nzk2MDAsImp0aSI6InRva2VuX3h5ejc4OSJ9.signature
+        refresh_token:
+          type: string
+          description: Opaque refresh token (7-day TTL with rotation)
+          example: ref_abc123def456ghi789jkl012mno345pqr
+        token_type:
+          type: string
+          enum: [Bearer]
+          description: OAuth 2.0 token type
+        expires_in:
+          type: integer
+          description: Access token expiration in seconds
+          example: 3600
+        session_id:
+          type: string
+          format: uuid
+          description: Unique session identifier
+          example: 660e9500-e39b-51d4-b826-556766550111
+        user:
+          $ref: '#/components/schemas/UserProfile'
+
+    TokenRefreshResponse:
+      type: object
+      required:
+        - access_token
+        - refresh_token
+        - token_type
+        - expires_in
+        - session_id
+      properties:
+        access_token:
+          type: string
+          description: New JWT access token
+        refresh_token:
+          type: string
+          description: New refresh token (old token invalidated - token rotation)
+        token_type:
+          type: string
+          enum: [Bearer]
+        expires_in:
+          type: integer
+          example: 3600
+        session_id:
+          type: string
+          format: uuid
+
+    SessionListResponse:
+      type: object
+      required:
+        - sessions
+        - pagination
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Session'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    UserProfile:
+      type: object
+      required:
+        - user_id
+        - email
+        - display_name
+        - tenant_id
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+        email:
+          type: string
+          format: email
+          example: alice@example.com
+        display_name:
+          type: string
+          example: Alice Smith
+        tenant_id:
+          type: string
+          format: uuid
+          example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+
+    Session:
+      type: object
+      required:
+        - session_id
+        - ip_address
+        - user_agent
+        - created_at
+        - expires_at
+        - status
+      properties:
+        session_id:
+          type: string
+          format: uuid
+          example: 660e9500-e39b-51d4-b826-556766550111
+        device_fingerprint:
+          type: string
+          example: a3f5e8c2d1b4f6e7d8c9a0b1c2d3e4f5
+        device_name:
+          type: string
+          example: Chrome on MacBook Pro
+        ip_address:
+          type: string
+          format: ipv4
+          example: 203.0.113.42
+        user_agent:
+          type: string
+          example: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36...
+        geolocation:
+          type: object
+          properties:
+            country:
+              type: string
+              example: United States
+            city:
+              type: string
+              example: San Francisco
+            lat:
+              type: number
+              example: 37.7749
+            lon:
+              type: number
+              example: -122.4194
+        created_at:
+          type: string
+          format: date-time
+          example: '2025-10-07T08:10:00Z'
+        last_refreshed_at:
+          type: string
+          format: date-time
+          example: '2025-10-07T08:15:00Z'
+        last_activity_at:
+          type: string
+          format: date-time
+          example: '2025-10-07T08:16:00Z'
+        expires_at:
+          type: string
+          format: date-time
+          example: '2025-10-14T08:10:00Z'
+        status:
+          type: string
+          enum: [active, expired, revoked]
+          example: active
+        is_current_session:
+          type: boolean
+          description: True if this is the session making the request
+          example: true
+
+    Pagination:
+      type: object
+      required:
+        - total_count
+        - limit
+        - offset
+        - has_more
+      properties:
+        total_count:
+          type: integer
+          description: Total number of items available
+          example: 2
+        limit:
+          type: integer
+          description: Maximum items per page
+          example: 20
+        offset:
+          type: integer
+          description: Current pagination offset
+          example: 0
+        has_more:
+          type: boolean
+          description: True if more items are available
+          example: false
+
+    # ==================== ERROR SCHEMAS (RFC 7807) ====================
+
+    Error:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - instance
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI reference identifying the problem type
+          example: https://api.oneops.io/errors/rate-limit-exceeded
+        title:
+          type: string
+          description: Short, human-readable summary of the problem
+          example: Rate Limit Exceeded
+        status:
+          type: integer
+          description: HTTP status code
+          example: 429
+        detail:
+          type: string
+          description: Human-readable explanation specific to this occurrence
+          example: Too many magic link requests. Try again in 15 minutes.
+        instance:
+          type: string
+          format: uri
+          description: URI reference identifying the specific occurrence
+          example: /auth/magic-link/initiate
+        request_id:
+          type: string
+          description: Unique request identifier for debugging
+          example: req_abc123xyz
+        timestamp:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp of error occurrence
+          example: '2025-10-07T08:15:00Z'
+        retry_after:
+          type: integer
+          description: Seconds until retry (for 429 errors)
+          example: 900
+        remaining_attempts:
+          type: integer
+          description: Remaining attempts before lockout (for authentication failures)
+          example: 2
+        locked_until:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp when lockout expires
+          example: '2025-10-07T08:30:00Z'
+        errors:
+          type: array
+          description: Detailed validation errors (for 400 validation errors)
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                example: email
+              message:
+                type: string
+                example: Email address is required
+              code:
+                type: string
+                example: missing_required_field
+
+  # ==================== RESPONSE DEFINITIONS ====================
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters or validation error
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            invalid_email:
+              summary: Invalid email format
+              value:
+                type: https://api.oneops.io/errors/invalid-email
+                title: Invalid Email Address
+                status: 400
+                detail: Email address 'alice@invalid' is not valid
+                instance: /auth/magic-link/initiate
+                request_id: req_abc123xyz
+                timestamp: '2025-10-07T08:10:00Z'
+
+            validation_error:
+              summary: Request validation failed
+              value:
+                type: https://api.oneops.io/errors/validation-error
+                title: Request Validation Failed
+                status: 400
+                detail: Request body contains validation errors
+                instance: /auth/totp/verify
+                request_id: req_abc123xyz
+                timestamp: '2025-10-07T08:15:00Z'
+                errors:
+                  - field: code
+                    message: Must be exactly 6 digits
+                    code: pattern_mismatch
+
+    Unauthorized:
+      description: Authentication required or invalid/expired token
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unauthorized:
+              summary: Invalid or expired JWT
+              value:
+                type: https://api.oneops.io/errors/unauthorized
+                title: Authentication Required
+                status: 401
+                detail: Access token is invalid or has expired
+                instance: /auth/totp/register
+                request_id: req_abc123xyz
+                timestamp: '2025-10-07T08:15:00Z'
+
+            session_expired:
+              summary: Session expired
+              value:
+                type: https://api.oneops.io/errors/session-expired
+                title: Session Expired
+                status: 401
+                detail: This session expired 2 days ago. Please authenticate again.
+                instance: /auth/token/refresh
+                request_id: req_abc123xyz
+                timestamp: '2025-10-07T08:15:00Z'
+
+    Forbidden:
+      description: Insufficient permissions for this operation
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            type: https://api.oneops.io/errors/forbidden
+            title: Forbidden
+            status: 403
+            detail: You do not have permission to revoke this session
+            instance: /auth/sessions/660e9500-e39b-51d4-b826-556766550111
+            request_id: req_abc123xyz
+            timestamp: '2025-10-07T08:15:00Z'
+
+    NotFound:
+      description: Resource not found
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            magic_link_not_found:
+              summary: Magic link not found
+              value:
+                type: https://api.oneops.io/errors/not-found
+                title: Magic Link Not Found
+                status: 404
+                detail: No magic link found with ID 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+                instance: /auth/magic-link/status/9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+                request_id: req_abc123xyz
+                timestamp: '2025-10-07T08:15:00Z'
+
+            no_webauthn_credentials:
+              summary: No WebAuthn credentials
+              value:
+                type: https://api.oneops.io/errors/no-webauthn-credentials
+                title: No WebAuthn Credentials Registered
+                status: 404
+                detail: No WebAuthn credentials found for this user. Please register a security key first.
+                instance: /auth/webauthn/authenticate/begin
+                request_id: req_abc123xyz
+                timestamp: '2025-10-07T08:15:00Z'
+
+    Conflict:
+      description: Resource conflict (e.g., credential already exists)
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            type: https://api.oneops.io/errors/credential-exists
+            title: TOTP Device Already Registered
+            status: 409
+            detail: A TOTP credential already exists for device 'iPhone 15 Pro'
+            instance: /auth/totp/register
+            request_id: req_abc123xyz
+            timestamp: '2025-10-07T08:15:00Z'
+
+    RateLimitExceeded:
+      description: Rate limit exceeded
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+        X-RateLimit-Limit:
+          $ref: '#/components/headers/RateLimitLimit'
+        X-RateLimit-Remaining:
+          $ref: '#/components/headers/RateLimitRemaining'
+        X-RateLimit-Reset:
+          $ref: '#/components/headers/RateLimitReset'
+        Retry-After:
+          description: Seconds until retry allowed
+          schema:
+            type: integer
+          example: 900
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            magic_link_rate_limit:
+              summary: Magic link rate limit
+              value:
+                type: https://api.oneops.io/errors/rate-limit-exceeded
+                title: Rate Limit Exceeded
+                status: 429
+                detail: Too many magic link requests for this email. Try again in 15 minutes.
+                instance: /auth/magic-link/initiate
+                retry_after: 900
+                request_id: req_abc123xyz
+                timestamp: '2025-10-07T08:15:00Z'
+
+            totp_lockout:
+              summary: TOTP account lockout
+              value:
+                type: https://api.oneops.io/errors/totp-lockout
+                title: Account Temporarily Locked
+                status: 429
+                detail: Too many failed TOTP attempts. Account locked for 15 minutes.
+                instance: /auth/totp/verify
+                retry_after: 900
+                locked_until: '2025-10-07T08:30:00Z'
+                request_id: req_abc123xyz
+                timestamp: '2025-10-07T08:15:00Z'
+
+    InternalServerError:
+      description: Unexpected server error
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            type: https://api.oneops.io/errors/internal-server-error
+            title: Internal Server Error
+            status: 500
+            detail: An unexpected error occurred. Our team has been notified.
+            instance: /auth/totp/verify
+            request_id: req_abc123xyz
+            timestamp: '2025-10-07T08:15:00Z'
